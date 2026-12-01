@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1 import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
+from app.core.middleware import SecurityHeadersMiddleware
 from app.database.connection import engine
 
 configure_logging(settings.log_level)
@@ -29,6 +30,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Inner: applied to every response including CORS preflight
+app.add_middleware(SecurityHeadersMiddleware)
+# Outer: must run first on request and last on response
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

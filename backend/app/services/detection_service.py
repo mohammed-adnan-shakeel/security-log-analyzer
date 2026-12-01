@@ -53,19 +53,23 @@ async def get_active_rules(
 
 
 async def evaluate_event(
-    db: AsyncSession, event: SecurityEvent
+    db: AsyncSession,
+    event: SecurityEvent,
+    rules: list | None = None,
 ) -> list[Alert]:
-    """Run every active rule against one event. Returns created/updated alerts.
+    """Run active rules against one event. Returns created/updated alerts.
 
-    Rule exceptions are caught and logged — a broken rule never blocks
-    event processing or other rules.
+    Rule exceptions are caught and logged. Rules can be supplied by the
+    caller to avoid reloading the same configuration for every event.
     """
-    rules = await get_active_rules(db, event.organization_id)
+    if rules is None:
+        rules = await get_active_rules(db, event.organization_id)
+
     touched: list[Alert] = []
     for rule in rules:
         try:
             candidate = await rule.evaluate(db, event)
-        except Exception:  # noqa: BLE001 — defensive isolation per rule
+        except Exception:  # noqa: BLE001
             logger.exception(
                 "rule_evaluation_failed",
                 extra={
@@ -74,10 +78,13 @@ async def evaluate_event(
                 },
             )
             continue
+
         if candidate is None:
             continue
+
         alert = await _upsert_alert(db, event.organization_id, candidate)
         touched.append(alert)
+
     return touched
 
 
@@ -93,14 +100,22 @@ async def process_pending(db: AsyncSession, limit: int = _BATCH_SIZE) -> int:
     if not events:
         return 0
 
+    # Cache rules separately for each organization in this batch.
+    rules_by_org: dict[uuid.UUID, list] = {}
+
     for event in events:
-        await evaluate_event(db, event)
+        org_id = event.organization_id
+
+        if org_id not in rules_by_org:
+            rules_by_org[org_id] = await get_active_rules(db, org_id)
+
+        await evaluate_event(db, event, rules=rules_by_org[org_id])
         event.processed_at = datetime.now(timezone.utc)
 
+    # Preserve the single-commit transaction boundary.
     await db.commit()
     logger.info("detection_batch_processed", extra={"count": len(events)})
     return len(events)
-
 
 # ---------------------------------------------------------------------------
 # Alert persistence

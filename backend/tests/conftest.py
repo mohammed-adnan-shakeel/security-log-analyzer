@@ -20,7 +20,20 @@ from app.models import Base
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
+@pytest_asyncio.fixture(autouse=True)
+def reset_rate_limiters():
+    """Clear rate-limit state before each test.
 
+    Rate limiters are module-level singletons on ``api.v1.auth``. Test
+    order would otherwise matter — a test that exhausts the login limiter
+    would 429 every subsequent login test.
+    """
+    from app.api.v1.auth import login_limiter, register_limiter
+
+    login_limiter.reset()
+    register_limiter.reset()
+
+    
 @pytest_asyncio.fixture
 async def engine():
     engine = create_async_engine(TEST_DATABASE_URL, echo=False)

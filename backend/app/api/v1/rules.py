@@ -1,11 +1,12 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentMembership, require_role
+from app.core.audit import write_audit
 from app.database.connection import get_db
 from app.models.detection_rule import DetectionRule
 from app.schemas.detection_rule import (
@@ -45,11 +46,13 @@ async def get_rule(
 async def update_rule(
     rule_id: uuid.UUID,
     payload: DetectionRuleUpdateRequest,
+    request: Request,
     _admin: Annotated[object, Depends(require_role("admin"))],
     membership: CurrentMembership,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> DetectionRuleResponse:
     rule = await _load_rule(db, membership.organization_id, rule_id)
+    changes: dict = payload.model_dump(exclude_unset=True)
     if payload.enabled is not None:
         rule.enabled = payload.enabled
     if payload.threshold is not None:
@@ -60,6 +63,16 @@ async def update_rule(
         rule.severity = payload.severity
     await db.commit()
     await db.refresh(rule)
+    await write_audit(
+        db,
+        action="rule.update",
+        request=request,
+        user_id=membership.user_id,
+        organization_id=membership.organization_id,
+        resource_type="detection_rule",
+        resource_id=rule.id,
+        metadata={"rule_code": rule.rule_code, "changes": changes},
+    )
     return DetectionRuleResponse.model_validate(rule)
 
 

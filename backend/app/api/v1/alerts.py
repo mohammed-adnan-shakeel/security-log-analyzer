@@ -2,10 +2,11 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentMembership
+from app.core.audit import write_audit
 from app.database.connection import get_db
 from app.models.alert import ALERT_STATUSES
 from app.schemas.alert import (
@@ -77,13 +78,29 @@ async def get_alert(
 async def update_alert_status(
     alert_id: uuid.UUID,
     payload: AlertStatusUpdateRequest,
+    request: Request,
     membership: CurrentMembership,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> AlertResponse:
     alert = await alert_service.get_alert(
         db, organization_id=membership.organization_id, alert_id=alert_id
     )
+    previous_status = alert.status
     alert = await alert_service.update_status(db, alert, payload.status)
+    await write_audit(
+        db,
+        action="alert.status_update",
+        request=request,
+        user_id=membership.user_id,
+        organization_id=membership.organization_id,
+        resource_type="alert",
+        resource_id=alert.id,
+        metadata={
+            "old_status": previous_status,
+            "new_status": payload.status,
+            "rule_code": alert.rule_code,
+        },
+    )
     return AlertResponse.model_validate(alert)
 
 

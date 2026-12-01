@@ -1,11 +1,12 @@
+
 import uuid
-from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentMembership, CurrentSource, require_role
+from app.core.audit import write_audit
 from app.database.connection import get_db
 from app.schemas.source import (
     CredentialIssuedResponse,
@@ -19,9 +20,11 @@ from app.schemas.source import (
 )
 from app.services import source_service
 
+
 # Two routers under the same module:
 #   1. User-facing (JWT + org membership)
 #   2. Collector-facing (API key) — mounted at top level, not under /organizations
+
 router = APIRouter(tags=["sources"])
 collector_router = APIRouter(prefix="/sources", tags=["sources:collector"])
 
@@ -43,6 +46,8 @@ def _source_response(source) -> SourceResponse:
 # --------------------------------------------------------------------------
 # User-facing endpoints
 # --------------------------------------------------------------------------
+
+
 @router.post(
     "/organizations/{org_id}/sources",
     response_model=SourceCreateResponse,
@@ -51,6 +56,7 @@ def _source_response(source) -> SourceResponse:
 )
 async def create_source(
     payload: SourceCreateRequest,
+    request: Request,
     _admin: Annotated[object, Depends(require_role("admin"))],
     membership: CurrentMembership,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -62,6 +68,18 @@ async def create_source(
         hostname=payload.hostname,
         platform=payload.platform,
     )
+
+    await write_audit(
+        db,
+        action="source.create",
+        request=request,
+        user_id=membership.user_id,
+        organization_id=membership.organization_id,
+        resource_type="source",
+        resource_id=source.id,
+        metadata={"name": source.name},
+    )
+
     return SourceCreateResponse(
         source=_source_response(source),
         initial_credential=CredentialIssuedResponse(
@@ -82,8 +100,10 @@ async def list_sources(
     membership: CurrentMembership,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[SourceResponse]:
-    sources = await source_service.list_sources(db, membership.organization_id)
-    return [_source_response(s) for s in sources]
+    sources = await source_service.list_sources(
+        db, membership.organization_id
+    )
+    return [_source_response(source) for source in sources]
 
 
 @router.get(
@@ -115,14 +135,19 @@ async def update_source(
     source = await source_service.get_source(
         db, membership.organization_id, source_id
     )
+
     if payload.name is not None:
         source.name = payload.name
+
     if payload.hostname is not None:
         source.hostname = payload.hostname
+
     if payload.platform is not None:
         source.platform = payload.platform
+
     await db.commit()
     await db.refresh(source)
+
     return _source_response(source)
 
 
@@ -132,12 +157,30 @@ async def update_source(
 )
 async def delete_source(
     source_id: uuid.UUID,
+    request: Request,
     _admin: Annotated[object, Depends(require_role("admin"))],
     membership: CurrentMembership,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> None:
+    source = await source_service.get_source(
+        db, membership.organization_id, source_id
+    )
+
+    name = source.name
+
     await source_service.delete_source(
         db, membership.organization_id, source_id
+    )
+
+    await write_audit(
+        db,
+        action="source.delete",
+        request=request,
+        user_id=membership.user_id,
+        organization_id=membership.organization_id,
+        resource_type="source",
+        resource_id=source_id,
+        metadata={"name": name},
     )
 
 
@@ -149,6 +192,7 @@ async def delete_source(
 )
 async def rotate_credential(
     source_id: uuid.UUID,
+    request: Request,
     _admin: Annotated[object, Depends(require_role("admin"))],
     membership: CurrentMembership,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -156,7 +200,20 @@ async def rotate_credential(
     source = await source_service.get_source(
         db, membership.organization_id, source_id
     )
+
     credential, raw_key = await source_service.rotate_credential(db, source)
+
+    await write_audit(
+        db,
+        action="source.rotate_credential",
+        request=request,
+        user_id=membership.user_id,
+        organization_id=membership.organization_id,
+        resource_type="source",
+        resource_id=source.id,
+        metadata={"credential_id": str(credential.id)},
+    )
+
     return CredentialIssuedResponse(
         credential_id=credential.id,
         key=raw_key,
@@ -174,10 +231,17 @@ async def list_credentials(
     membership: CurrentMembership,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[CredentialMetadataResponse]:
-    # Ensures caller has access to the org + source.
-    await source_service.get_source(db, membership.organization_id, source_id)
+    # Ensures caller has access to the organization and source.
+    await source_service.get_source(
+        db, membership.organization_id, source_id
+    )
+
     creds = await source_service.list_credentials(db, source_id)
-    return [CredentialMetadataResponse.model_validate(c) for c in creds]
+
+    return [
+        CredentialMetadataResponse.model_validate(credential)
+        for credential in creds
+    ]
 
 
 @router.delete(
@@ -191,13 +255,20 @@ async def revoke_credential(
     membership: CurrentMembership,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> None:
-    await source_service.get_source(db, membership.organization_id, source_id)
-    await source_service.revoke_credential(db, source_id, credential_id)
+    await source_service.get_source(
+        db, membership.organization_id, source_id
+    )
+
+    await source_service.revoke_credential(
+        db, source_id, credential_id
+    )
 
 
 # --------------------------------------------------------------------------
 # Collector-facing endpoints (API key authentication)
 # --------------------------------------------------------------------------
+
+
 @collector_router.post(
     "/heartbeat",
     response_model=HeartbeatResponse,
@@ -211,4 +282,8 @@ async def heartbeat(
     server_time = await source_service.record_heartbeat(
         db, source, payload.agent_version
     )
-    return HeartbeatResponse(status="ok", server_time=server_time)
+
+    return HeartbeatResponse(
+        status="ok",
+        server_time=server_time,
+    )

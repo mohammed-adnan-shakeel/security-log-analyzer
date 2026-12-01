@@ -1,3 +1,5 @@
+import uuid
+
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
@@ -130,12 +132,23 @@ async def rotate_refresh_token(db: AsyncSession, raw_refresh: str) -> dict[str, 
     return await issue_token_pair(db, user)
 
 
-async def revoke_refresh_token(db: AsyncSession, raw_refresh: str) -> None:
-    """Idempotent â€” succeeds even if the token is unknown/already revoked."""
+async def revoke_refresh_token(
+    db: AsyncSession, raw_refresh: str
+) -> uuid.UUID | None:
+    """Idempotent — succeeds even if the token is unknown/already revoked.
+
+    Returns the owning user's ID when the token was found, so callers can
+    record an audit entry with actor context. Returns ``None`` when the
+    token is unknown (still a successful no-op).
+    """
     token_hash = hash_refresh_token(raw_refresh)
     row = await db.scalar(
         select(RefreshToken).where(RefreshToken.token_hash == token_hash)
     )
-    if row is not None and row.revoked_at is None:
+    if row is None:
+        return None
+    user_id = row.user_id
+    if row.revoked_at is None:
         row.revoked_at = datetime.now(timezone.utc)
         await db.commit()
+    return user_id

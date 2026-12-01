@@ -27,5 +27,9 @@ class Settings(BaseSettings):
 
     worker_poll_interval_seconds: int = 5
 
+    # Set to True only when the app sits behind a trusted reverse proxy
+    # that strips inbound X-Forwarded-For. Enables client IP extraction
+    # from that header for rate limiting and audit.
+    trust_proxy_headers: bool = False
 
 settings = Settings()
