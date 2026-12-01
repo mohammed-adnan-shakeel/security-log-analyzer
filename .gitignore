@@ -221,3 +221,19 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project-specific exclusions
+.env.*
+!.env.example
+node_modules/
+dist/
+.vite/
+*.log
+postgres_data/
+collector/config.yaml
+collector/.sla-collector-state/
+*.tsbuildinfo
+frontend/vite.config.d.ts
+
+# Local editor settings
+.vscode/

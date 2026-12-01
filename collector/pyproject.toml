@@ -1,0 +1,20 @@
+[project]
+name = "sla-collector"
+version = "0.1.0"
+description = "Security Log Analyzer collector for Linux auth logs"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+sla-collector = "sla_collector.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["sla_collector*"]

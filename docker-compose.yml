@@ -1,0 +1,60 @@
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sla}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sla_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-sla}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sla} -d ${POSTGRES_DB:-sla}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sla}:${POSTGRES_PASSWORD:-sla_dev_password}@database:5432/${POSTGRES_DB:-sla}
+      ENVIRONMENT: development
+      DEBUG: "true"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-secret-change-in-production}
+      CORS_ORIGINS: '["http://localhost:5173","http://localhost:8080"]'
+    depends_on:
+      database:
+        condition: service_healthy
+
+  worker:
+    build: ./backend
+    command: python -m app.workers.detection_worker
+    volumes:
+      - ./backend:/app
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sla}:${POSTGRES_PASSWORD:-sla_dev_password}@database:5432/${POSTGRES_DB:-sla}
+      ENVIRONMENT: development
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-secret-change-in-production}
+      WORKER_POLL_INTERVAL_SECONDS: "5"
+    depends_on:
+      database:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:8000
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
