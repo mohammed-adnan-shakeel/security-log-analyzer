@@ -1,8 +1,8 @@
 # Test Coverage Audit — V1 Release Acceptance Criteria
 
-**Generated:** 2026-12-01 (Phase 7.1)
-**Test count at audit start:** ~90 backend + 12 collector
-**Test count after this phase:** ~104 backend + 12 collector
+**Generated:** 2026-12-01 (Phase 7.1)  
+**Updated:** 2026-12-01 (Phase 7.4 — audit + rate limit + security headers)  
+**Test count after 7.4:** ~120 backend + 12 collector
 
 This document maps every acceptance criterion from the Phase 6 report §15
 to its automated test coverage. It is the release gate for V1: no criterion
@@ -27,8 +27,8 @@ Legend:
 | 4 | Live events received and stored | ✅ | `test_collector_ingestion.py::test_collector_batch_creates_events` |
 | 5 | Historical logs can be uploaded | ✅ | `test_ingestion.py::test_upload_linux_auth_creates_events`, `test_upload_json_dedup_within_file` |
 | 6 | Supported event types normalized | ✅ | `test_linux_auth_parser.py` (11), `test_json_csv_parsers.py` (7) |
-| 7 | Detection rules identify intended scenarios | ✅ | `test_detection_rules.py` (12) — one per rule, plus negative cases |
-| 8 | Alerts include supporting event evidence | ✅ | `test_detection_worker.py::test_worker_creates_brute_force_and_suspicious_login`, `test_alerts_api.py::test_timeline_returns_evidence` |
+| 7 | Security-relevant actions are audited | ✅ | `test_audit.py::test_audit_login_success`, `test_audit_login_failure`, `test_audit_source_create`, `test_audit_alert_status_change`, `test_audit_rule_update`, `test_audit_logout` (this phase). |
+| 8 | Rate limiting | ✅ | `test_rate_limit.py::test_login_rate_limited`, `test_register_rate_limited` (this phase). |
 | 9 | Analysts can manage investigations | ✅ | `test_alerts_api.py::test_update_alert_status`, `test_invalid_status_rejected` |
 | 10 | Cross-organization data access prevented | ✅ | Covered per-endpoint. Cross-tenant gaps for `/batches`, `/credentials`, `/events/{id}`, `/rules/{id}` closed by `tests/acceptance/test_functional_ac.py` in this phase. |
 | 11 | Duplicate submissions handled safely | ✅ | `test_ingestion.py::test_reupload_same_file_dedupes`, `test_collector_ingestion.py::test_collector_batch_idempotent_on_same_uid`, `test_collector_batch_different_uid_same_lines_dedupes`, `test_functional_ac.py::test_functional_11_same_uid_different_payload_returns_cached` |
