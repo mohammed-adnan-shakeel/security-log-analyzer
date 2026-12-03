@@ -1,0 +1,52 @@
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sla
+      POSTGRES_PASSWORD: sla_e2e_password
+      POSTGRES_DB: sla_e2e
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sla -d sla_e2e"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "${E2E_DB_PORT:-55433}:5432"
+    # No named volume is configured. PostgreSQL uses an anonymous volume,
+    # which is removed by `docker compose down -v`.
+
+  backend:
+    build: ./backend
+    # Auto-migrate on startup — test compose is the only place this is
+    # acceptable; production runs migrations explicitly via runbook.
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://sla:sla_e2e_password@database:5432/sla_e2e
+      ENVIRONMENT: test
+      DEBUG: "false"
+      JWT_SECRET_KEY: e2e-only-secret-do-not-use-in-production
+      CORS_ORIGINS: '["http://localhost:5173"]'
+      WORKER_POLL_INTERVAL_SECONDS: "1"
+      AUTH_REGISTER_MAX_REQUESTS: "100"
+      AUTH_REGISTER_WINDOW_SECONDS: "60"
+      AUTH_LOGIN_MAX_REQUESTS: "100"
+      AUTH_LOGIN_WINDOW_SECONDS: "60"
+    ports:
+      - "${E2E_API_PORT:-58000}:8000"
+    depends_on:
+      database:
+        condition: service_healthy
+
+  worker:
+    build: ./backend
+    command: python -m app.workers.detection_worker
+    environment:
+      DATABASE_URL: postgresql+asyncpg://sla:sla_e2e_password@database:5432/sla_e2e
+      ENVIRONMENT: test
+      JWT_SECRET_KEY: e2e-only-secret-do-not-use-in-production
+      WORKER_POLL_INTERVAL_SECONDS: "1"
+    depends_on:
+      database:
+        condition: service_healthy
+      backend:
+        condition: service_started

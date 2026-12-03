@@ -27,6 +27,13 @@ class Settings(BaseSettings):
 
     worker_poll_interval_seconds: int = 5
 
+    # Authentication rate limits
+    auth_register_max_requests: int = 5
+    auth_register_window_seconds: int = 3600
+
+    auth_login_max_requests: int = 10
+    auth_login_window_seconds: int = 300
+
     # Set to True only when the app sits behind a trusted reverse proxy
     # that strips inbound X-Forwarded-For. Enables client IP extraction
     # from that header for rate limiting and audit.

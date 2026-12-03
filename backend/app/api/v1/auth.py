@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
 from app.core.audit import write_audit
+from app.core.config import settings
 from app.core.rate_limit import SlidingWindowLimiter, rate_limit_dep
 from app.database.connection import get_db
 from app.schemas.auth import (
@@ -18,10 +19,15 @@ from app.services import auth_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# Module-level so tests can import and reset between runs.
-login_limiter = SlidingWindowLimiter(max_requests=10, window_seconds=300)
-register_limiter = SlidingWindowLimiter(max_requests=5, window_seconds=3600)
+login_limiter = SlidingWindowLimiter(
+    max_requests=settings.auth_login_max_requests,
+    window_seconds=settings.auth_login_window_seconds,
+)
 
+register_limiter = SlidingWindowLimiter(
+    max_requests=settings.auth_register_max_requests,
+    window_seconds=settings.auth_register_window_seconds,
+)
 
 @router.post(
     "/register",

@@ -1,8 +1,9 @@
 # Test Coverage Audit — V1 Release Acceptance Criteria
 
 **Generated:** 2026-12-01 (Phase 7.1)
-**Updated:** 2026-12-03 (Phase 7.5 — backup/restore + health/fault procedures)
-**Test count after 7.5:** 145 backend tests passed; 21 operational tests included
+**Updated:** 2026-12-04 (Phase 7.6 — real-HTTP E2E testing)
+**Backend regression:** 145 passed, 9 E2E skipped
+**E2E suite:** 9 tests passed separately
 
 This document maps every acceptance criterion from the Phase 6 report §15
 to its automated test coverage. It is the release gate for V1: no criterion
@@ -69,22 +70,77 @@ testing and documented in `docs/PERFORMANCE.md`.
 
 ---
 
+## Phase 7.6 — End-to-End Testing
+
+Phase 7.6 introduces real-HTTP E2E testing against a running backend, detection worker, and PostgreSQL database using an isolated Docker Compose environment.
+
+**Test location:** `backend/tests/e2e/`
+
+**Test infrastructure:**
+- `httpx.AsyncClient` for real HTTP requests.
+- Pytest asynchronous fixtures.
+- Docker Compose for backend, worker, and PostgreSQL.
+- `--api-url` for connecting to a running backend.
+- Unique test users and organizations to prevent data collisions.
+
+### E2E coverage
+
+| Workflow | Test cases | Coverage |
+|---|---:|---|
+| User onboarding | 1 | Registration, organization creation, source registration, heartbeat, ingestion, detection, investigation, acknowledgement |
+| Organization isolation | 2 | Organization data isolation and cross-tenant access prevention |
+| Detection rules | 2 | Disabling and re-enabling detection rules |
+| Session lifecycle | 3 | Refresh-token rotation, logout revocation, access-token validity |
+| Concurrent ingestion | 1 | Concurrent batch processing and duplicate prevention |
+| **Total** | **9** | |
+
+### E2E test inventory
+
+- `test_flow_onboarding.py::test_flow_onboarding_end_to_end`
+- `test_flow_isolation.py::test_flow_two_orgs_are_isolated`
+- `test_flow_isolation.py::test_flow_cross_tenant_url_returns_404`
+- `test_flow_detection.py::test_flow_disable_rule_suppresses_new_alerts`
+- `test_flow_detection.py::test_flow_re_enable_rule_resumes_detection`
+- `test_flow_session.py::test_flow_refresh_rotation_invalidates_old_token`
+- `test_flow_session.py::test_flow_logout_revokes_refresh_token`
+- `test_flow_session.py::test_flow_access_token_still_valid_after_logout`
+- `test_flow_concurrent.py::test_flow_concurrent_batches_all_succeed`
+
+### E2E execution
+
+The E2E suite is skipped during the default pytest run unless `--api-url` is supplied.
+
+Run the complete E2E environment:
+
+```bash
+backend/scripts/run_e2e.sh
+```
+
+Run against an existing backend:
+
+```bash
+pytest tests/e2e/ --api-url=http://localhost:58000 -v
+```
+
+The E2E Docker environment uses a dedicated Compose project and isolated database to protect development data.
+
 ## Test inventory
 
 | Test group | Result | Notes |
 |---|---:|---|
-| Full backend suite | **145 passed** | Includes operational script tests |
-| Operational script tests | **21 passed** | Included in the full backend suite |
-| Audit and rate-limit tests | **8 passed** | Included in the full backend suite |
+| Backend regression suite | **145 passed, 9 skipped** | E2E tests skipped without `--api-url` |
+| E2E suite | **9 passed** | Executed separately against real Docker infrastructure |
+| Operational script tests | **21 passed** | Included in backend regression suite |
+| Audit and rate-limit tests | **8 passed** | Included in backend regression suite |
 
-Manual Phase 7.5 verification:
-- Backup dry run and PostgreSQL backup completed.
-- Backup restored into an isolated test database; restored table counts were verified.
-- Liveness and readiness health checks passed.
-- Database stop/recovery fault-injection cycle passed.
-- Bash syntax checks and Python script compilation passed.
+### Phase 7.6 verification
 
----
+- Nine E2E tests passed against the isolated Docker environment.
+- Backend health readiness verified before E2E execution.
+- Database migrations applied during test environment startup.
+- Docker cleanup configured for normal exits and interruptions.
+- Development database protected through a separate Compose project.
+- Regular backend regression suite completed with 145 passed and 9 expected E2E skips.
 
 ## Deferrals with resolutions
 
