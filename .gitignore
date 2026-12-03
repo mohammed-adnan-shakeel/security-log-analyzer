@@ -237,3 +237,10 @@ frontend/vite.config.d.ts
 
 # Local editor settings
 .vscode/
+
+# Phase 7.5 operational artifacts
+backend/backups/
+docs/TEST_COVERAGE.md.pre-corrected-update.bak
+
+# Local manual dashboard test data
+/test-data/dashboard-test-events.json

@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from httpx import AsyncClient
 
@@ -5,20 +7,28 @@ from app.services import detection_service
 
 PW = "very-secure-password-123"
 
-LOG = (
-    b"Nov 30 10:00:00 srv sshd[1]: Failed password for admin "
-    b"from 192.0.2.15 port 1000 ssh2\n"
-    b"Nov 30 10:00:01 srv sshd[1]: Failed password for admin "
-    b"from 192.0.2.15 port 1001 ssh2\n"
-    b"Nov 30 10:00:02 srv sshd[1]: Failed password for admin "
-    b"from 192.0.2.15 port 1002 ssh2\n"
-    b"Nov 30 10:00:03 srv sshd[1]: Failed password for admin "
-    b"from 192.0.2.15 port 1003 ssh2\n"
-    b"Nov 30 10:00:04 srv sshd[1]: Failed password for admin "
-    b"from 192.0.2.15 port 1004 ssh2\n"
-    b"Nov 30 10:00:06 srv sshd[1]: Accepted password for admin "
-    b"from 192.0.2.15 port 1005 ssh2\n"
-)
+def _recent_log() -> bytes:
+    now = datetime.now(timezone.utc) - timedelta(minutes=1)
+
+    lines = []
+    for i in range(6):
+        timestamp = now + timedelta(seconds=i)
+        prefix = timestamp.strftime("%b %d %H:%M:%S")
+
+        if i < 5:
+            message = (
+                f"Failed password for admin from 192.0.2.15 "
+                f"port {1000 + i} ssh2"
+            )
+        else:
+            message = (
+                f"Accepted password for admin from 192.0.2.15 "
+                f"port 1005 ssh2"
+            )
+
+        lines.append(f"{prefix} srv sshd[1]: {message}")
+
+    return ("\n".join(lines) + "\n").encode("utf-8")
 
 
 async def _setup(client: AsyncClient, db_session) -> tuple[str, str]:
@@ -43,7 +53,7 @@ async def _setup(client: AsyncClient, db_session) -> tuple[str, str]:
     await client.post(
         f"/api/v1/ingest/organizations/{org['id']}/upload",
         headers={"Authorization": f"Bearer {token}"},
-        files={"file": ("auth.log", LOG, "text/plain")},
+        files={"file": ("auth.log", _recent_log(), "text/plain")},
         data={"format": "linux_auth", "source_hostname": "srv"},
     )
     await detection_service.process_pending(db_session)
@@ -64,7 +74,7 @@ async def test_dashboard_returns_aggregated_stats(client: AsyncClient, db_sessio
     body = resp.json()
 
     assert body["total_events"] == 6
-    assert body["events_last_24h"] >= 0  # depends on test clock drift
+    assert body["events_last_24h"] == 6
     assert body["total_alerts"] >= 1
     assert body["open_alerts"] >= 1
     assert body["alerts_by_severity"]["high"] >= 1
