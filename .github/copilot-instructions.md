@@ -14,29 +14,40 @@ Read the relevant existing code before suggesting or making changes. Follow esta
 
 ## Technology Stack
 
+Use the following technologies:
+
 ### Backend
-- Python
+- Python 3.11+
 - FastAPI
+- Pydantic
 - SQLAlchemy
 - PostgreSQL
-- Alembic
 - Pytest
 
 ### Frontend
-- React
-- TypeScript
-- Vite
-- Tailwind CSS
+- React.js
+- **TypeScript** (strict mode; deviates from the original JavaScript
+  designation — TypeScript was chosen during Phase 6 planning for
+  type safety on security-critical UI code; documented in
+  `docs/ARCHITECTURE.md § 6.5`)
+- HTML
+- CSS (Tailwind CSS)
+- Vite (build tool)
+- Recharts (charts)
+- React Router (routing)
 
-### Collector
-- Python
-- HTTP-based communication with the backend
-- Local collector state management
-- Pytest
-
-### Infrastructure
+### Development Tools
+- Git and GitHub
 - Docker
-- Docker Compose
+- Postman
+- VS Code
+
+Do not introduce additional frameworks or libraries without a clear
+technical reason.
+
+Before adding dependencies, check whether the existing stack already
+provides the required functionality.
+
 
 ## General Development Rules
 

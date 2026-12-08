@@ -1,0 +1,60 @@
+name: E2E
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - 'backend/**'
+      - 'docker-compose.test.yml'
+      - '.github/workflows/e2e.yml'
+  # Validate pull requests targeting integration and production
+  pull_request:
+    branches: [develop, main]
+  # Manual trigger from the Actions tab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Full-stack E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend deps (for run_e2e.sh to invoke pytest)
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Make scripts executable
+        run: |
+          chmod +x backend/scripts/run_e2e.sh
+          chmod +x backend/scripts/backup.sh backend/scripts/restore.sh
+
+      - name: Run E2E suite
+        run: backend/scripts/run_e2e.sh
+
+      - name: On failure, dump compose logs
+        if: failure()
+        run: |
+          docker compose -f docker-compose.test.yml logs backend
+          docker compose -f docker-compose.test.yml logs worker
+          docker compose -f docker-compose.test.yml logs database
+
+      - name: Always tear down
+        if: always()
+        run: docker compose -f docker-compose.test.yml down -v

@@ -1,0 +1,53 @@
+name: Backend Tests
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-tests.yml'
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: pytest (SQLite in-memory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run test suite (excluding E2E)
+        working-directory: backend
+        env:
+          JWT_SECRET_KEY: ci-only-do-not-use-in-production
+        run: pytest -q --ignore=tests/e2e --ignore=tests/acceptance
+
+      - name: Run acceptance suite
+        working-directory: backend
+        env:
+          JWT_SECRET_KEY: ci-only-do-not-use-in-production
+        run: pytest tests/acceptance -q
