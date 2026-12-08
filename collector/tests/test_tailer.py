@@ -64,7 +64,8 @@ def test_handles_log_rotation(tmp_path: Path):
     tailer.commit(inode, offset)
 
     # Simulate rotation: replace file with a different inode
-    log.unlink()
+    rotated = tmp_path / "auth.log.1"
+    log.rename(rotated)
     _write(log, "new-line\n")
 
     result = tailer.read_new_lines()
